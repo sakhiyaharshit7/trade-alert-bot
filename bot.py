@@ -44,7 +44,8 @@ CFG = {
     "body_min": 50,              # % body of signal candle
     "swing_look": 10,            # candles for SL
     "news_block_min": 30,        # minutes before/after news
-    "live_tfs": ("1h", "15m"),   # 5m bandh: backtest ma PF 0.45 (nuksan)
+    # backtest (24-12-2026): 5m bey ma nuksan, GOLD 1h PF 0.54 -> bandh
+    "live_tfs": {"BTC": ("1h", "15m"), "GOLD": ("15m",)},
     "fresh_min": 20,             # do not send signals older than this
     "grades": ("A", "B"),        # which grades are sent
     "daily_loss_usd": 100.0,     # all markets together: -$100 in a day -> no more signals today
@@ -629,8 +630,8 @@ def run_live():
             state = json.load(f)
     except Exception:
         state = {}
-    first = state.get("ver") != "v3.2"
-    state["ver"] = "v3.2"
+    first = state.get("ver") != "v3.3"
+    state["ver"] = "v3.3"
     t_now = now_ts()
     refresh_news(state)
 
@@ -712,7 +713,7 @@ def run_live():
         today = ist(t_now, "%Y-%m-%d")
         if st.get("lday") != today:
             st["lday"], st["lstreak"] = today, 0
-        for tf in CFG["live_tfs"]:
+        for tf in CFG["live_tfs"].get(m, ()):
             L = D[tf]
             if not L["cs"]:
                 continue
@@ -759,7 +760,7 @@ def run_live():
     day = now_i.strftime("%Y-%m-%d")
     hist = state.get("hist", [])
     if first:
-        send("✅ Kentlin Trade Alerts v3.2 chalu thayo!\nBTC + GOLD | 15m, 1H (5m bandh) | Grade A/B signal\n"
+        send("✅ Kentlin Trade Alerts v3.3 chalu thayo!\nBTC 1H+15m | GOLD 15m (baki bandh) | Grade A/B signal\n"
              "Chart photo + 'Me trade lidho' button + news chetavani\nCommands: /stats  /status  /enable")
     else:
         if state.get("ping") != day and now_i.hour >= 9:
