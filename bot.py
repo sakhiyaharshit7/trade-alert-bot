@@ -254,7 +254,7 @@ def coinbase(name, bars=300):
 TD_INT = {"5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h", "1d": "1day"}
 
 
-def twelve(name, size=300):
+def twelve(name, size=300, _retry=True):
     if not TD_KEY:
         raise RuntimeError("TWELVEDATA_KEY missing")
     r = requests.get("https://api.twelvedata.com/time_series",
@@ -262,6 +262,10 @@ def twelve(name, size=300):
                              "apikey": TD_KEY, "timezone": "UTC", "order": "ASC"},
                      headers=UA, timeout=30)
     j = r.json()
+    if j.get("status") != "ok" and "credits" in str(j.get("message", "")) and _retry:
+        print("twelvedata: minute limit, 62 sec rah joie chhie...")
+        time.sleep(62)
+        return twelve(name, size, _retry=False)
     if j.get("status") != "ok":
         raise RuntimeError("twelvedata: " + str(j.get("message", j))[:200])
     cs = []
@@ -282,7 +286,11 @@ def load(mkt, deep=False):
         raw["4h"] = resample(raw["1h"], 14400)
     else:
         n = 5000 if deep else 300
-        raw = {k: twelve(k, n) for k in ("5m", "15m", "1h", "4h")}
+        raw = {}
+        for k in ("5m", "15m", "1h", "4h"):
+            raw[k] = twelve(k, n)
+            if deep:
+                time.sleep(9)   # free plan: max 8 call / minute
         raw["1d"] = twelve("1d", 1000 if deep else 400)
         time.sleep(1)
     raw["1w"] = resample(raw["1d"], 0, week=True)
