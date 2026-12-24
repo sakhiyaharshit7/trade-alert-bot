@@ -82,42 +82,51 @@ def money(x):
     return ("+" if x >= 0 else "-") + "$" + f"{abs(x):.2f}"
 
 
+def tg(method, data=None, json_=None, files=None):
+    """call Telegram and PRINT the reason if it fails (token never printed)"""
+    if not TOKEN:
+        print("TELEGRAM ERROR: TELEGRAM_TOKEN secret khali chhe / malyo nahi")
+        return None
+    if not CHAT_ID:
+        print("TELEGRAM ERROR: CHAT_ID secret khali chhe / malyo nahi")
+        return None
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{TOKEN}/{method}",
+                          data=data, json=json_, files=files, timeout=30)
+        if r.status_code != 200:
+            print(f"TELEGRAM ERROR {r.status_code}: {r.text[:300]}")
+        else:
+            print("telegram ok:", method)
+        return r
+    except Exception as e:
+        print("telegram error:", type(e).__name__)
+        return None
+
+
 def send(text):
     print("----- MESSAGE -----\n" + text + "\n-------------------")
-    if DRY_RUN or not TOKEN or not CHAT_ID:
+    if DRY_RUN:
         return
-    try:
-        requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                      json={"chat_id": CHAT_ID, "text": text[:4000]}, timeout=20)
-    except Exception as e:
-        print("telegram error:", e)
+    tg("sendMessage", json_={"chat_id": CHAT_ID, "text": text[:4000]})
 
 
 def send_buttons(text, buttons):
     print("----- MESSAGE (buttons) -----\n" + text + "\n" + str(buttons) + "\n-------------------")
-    if DRY_RUN or not TOKEN or not CHAT_ID:
+    if DRY_RUN:
         return
-    try:
-        requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                      json={"chat_id": CHAT_ID, "text": text[:4000],
-                            "reply_markup": {"inline_keyboard": [buttons]}}, timeout=20)
-    except Exception as e:
-        print("telegram error:", e)
+    tg("sendMessage", json_={"chat_id": CHAT_ID, "text": text[:4000],
+                             "reply_markup": {"inline_keyboard": [buttons]}})
 
 
 def send_photo(png):
     if not png:
         return
-    if DRY_RUN or not TOKEN or not CHAT_ID:
+    if DRY_RUN:
         with open("last_chart.png", "wb") as f:
             f.write(png)
         print("----- PHOTO saved last_chart.png -----")
         return
-    try:
-        requests.post(f"https://api.telegram.org/bot{TOKEN}/sendPhoto", data={"chat_id": CHAT_ID},
-                      files={"photo": ("chart.png", png, "image/png")}, timeout=30)
-    except Exception as e:
-        print("telegram photo error:", e)
+    tg("sendPhoto", data={"chat_id": CHAT_ID}, files={"photo": ("chart.png", png, "image/png")})
 
 
 def make_chart(L, i, sig, mkt):
@@ -542,12 +551,16 @@ def read_commands(state):
     try:
         r = requests.get(f"https://api.telegram.org/bot{TOKEN}/getUpdates",
                          params={"offset": state.get("tg_offset", 0), "timeout": 0}, timeout=20)
+        if r.status_code != 200:
+            print(f"TELEGRAM ERROR getUpdates {r.status_code}: {r.text[:300]}")
         out = []
         for u in r.json().get("result", []):
             state["tg_offset"] = u["update_id"] + 1
             msg = u.get("message") or {}
             if msg and str(msg.get("chat", {}).get("id")) == str(CHAT_ID):
                 out.append(("cmd", (msg.get("text") or "").strip().lower()))
+            elif msg:
+                print("NOTE: message aavyo pan CHAT_ID secret sathe match nathi thato - CHAT_ID check karo")
             cq = u.get("callback_query") or {}
             if cq and str(cq.get("from", {}).get("id")) == str(CHAT_ID):
                 out.append(("cb", cq.get("data") or ""))
@@ -605,7 +618,8 @@ def run_live():
             state = json.load(f)
     except Exception:
         state = {}
-    first = "BTC" not in state
+    first = state.get("ver") != "v3.1"
+    state["ver"] = "v3.1"
     t_now = now_ts()
     refresh_news(state)
 
@@ -734,7 +748,7 @@ def run_live():
     day = now_i.strftime("%Y-%m-%d")
     hist = state.get("hist", [])
     if first:
-        send("✅ Kentlin Trade Alerts v3 chalu thayo!\nBTC + GOLD | 5m, 15m, 1H | Grade A/B signal\n"
+        send("✅ Kentlin Trade Alerts v3.1 chalu thayo!\nBTC + GOLD | 5m, 15m, 1H | Grade A/B signal\n"
              "Chart photo + 'Me trade lidho' button + news chetavani\nCommands: /stats  /status  /enable")
     else:
         if state.get("ping") != day and now_i.hour >= 9:
