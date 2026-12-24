@@ -44,6 +44,7 @@ CFG = {
     "body_min": 50,              # % body of signal candle
     "swing_look": 10,            # candles for SL
     "news_block_min": 30,        # minutes before/after news
+    "live_tfs": ("1h", "15m"),   # 5m bandh: backtest ma PF 0.45 (nuksan)
     "fresh_min": 20,             # do not send signals older than this
     "grades": ("A", "B"),        # which grades are sent
     "daily_loss_usd": 100.0,     # all markets together: -$100 in a day -> no more signals today
@@ -265,7 +266,9 @@ def twelve(name, size=300):
         raise RuntimeError("twelvedata: " + str(j.get("message", j))[:200])
     cs = []
     for v in j["values"]:
-        t = dt.datetime.strptime(v["datetime"][:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+        d = v["datetime"][:19]
+        fmt = "%Y-%m-%d %H:%M:%S" if len(d) > 10 else "%Y-%m-%d"
+        t = dt.datetime.strptime(d, fmt).replace(tzinfo=dt.timezone.utc)
         cs.append({"t": int(t.timestamp()), "o": float(v["open"]), "h": float(v["high"]),
                    "l": float(v["low"]), "c": float(v["close"]), "v": float(v.get("volume") or 0)})
     return cs
@@ -618,8 +621,8 @@ def run_live():
             state = json.load(f)
     except Exception:
         state = {}
-    first = state.get("ver") != "v3.1"
-    state["ver"] = "v3.1"
+    first = state.get("ver") != "v3.2"
+    state["ver"] = "v3.2"
     t_now = now_ts()
     refresh_news(state)
 
@@ -701,7 +704,7 @@ def run_live():
         today = ist(t_now, "%Y-%m-%d")
         if st.get("lday") != today:
             st["lday"], st["lstreak"] = today, 0
-        for tf in TFS:
+        for tf in CFG["live_tfs"]:
             L = D[tf]
             if not L["cs"]:
                 continue
@@ -748,7 +751,7 @@ def run_live():
     day = now_i.strftime("%Y-%m-%d")
     hist = state.get("hist", [])
     if first:
-        send("✅ Kentlin Trade Alerts v3.1 chalu thayo!\nBTC + GOLD | 5m, 15m, 1H | Grade A/B signal\n"
+        send("✅ Kentlin Trade Alerts v3.2 chalu thayo!\nBTC + GOLD | 15m, 1H (5m bandh) | Grade A/B signal\n"
              "Chart photo + 'Me trade lidho' button + news chetavani\nCommands: /stats  /status  /enable")
     else:
         if state.get("ping") != day and now_i.hour >= 9:
