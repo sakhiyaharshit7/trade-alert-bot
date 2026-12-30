@@ -55,7 +55,9 @@ CFG = {
     "auto_off_pf": 0.9,          # ... PF below 0.9 -> that timeframe switches off
     "news_warn_min": 60,         # warning message about 1 hour before news
     # ---- v4 options (Telegram ma /set thi chalu/bandh) ----
-    "flags": {"orb": False, "partial": False, "dxy": False, "vol": False, "d1": True, "limits": False},
+    "flags": {"orb": False, "partial": False, "dxy": False, "vol": False, "d1": True, "limits": False, "d8": True},
+    "d8_lot": 0.01,              # ⚡ 8 trade: darek trade nano (8 bhega = 0.08 lot)
+    "d8_slots": 8,               # London open thi dar kalake 1 entry (13:30 ... 20:30 IST)
     "d1_mkts": ("GOLD",),        # 📅 Roj 1 trade (Daily trend, London open) - Gold par test thayelo
     "d1_lot": 0.05,
     "d1_sl_atr": 1.5,
@@ -755,6 +757,23 @@ def orb_signal(mkt, D, so, upto):
     return None
 
 
+def d1_preview(m, D, t_now):
+    """trade PEHLA janavo: aaje Roj trade kai disha ma aavshe"""
+    if m not in CFG["d1_mkts"] or not D["1d"]["cs"]:
+        return ""
+    d = _dir(D["1d"], idx_at(D["1d"], t_now))
+    H = D["1h"]
+    a = H["atr"][-1] if H["atr"] else None
+    if d == 0 or not a:
+        return "📅 Aaje Roj trade nahi (trend sapaat)."
+    q = CFG["d1_lot"] * (100 if m == "GOLD" else 1)
+    side = "SELL 🔴" if d == -1 else "BUY 🟢"
+    return (f"📅 AAJ NO ROJ TRADE: {side}  (Daily trend {'niche' if d == -1 else 'upar'})\n"
+            f"   ⏰ 13:30 IST (London) ane 18:30 IST (NY) e entry\n"
+            f"   SL entry thi aashare {CFG['d1_sl_atr'] * a:.1f} door (~${CFG['d1_sl_atr'] * a * q:.0f}) | exit divas na ante\n"
+            f"   ⚡ 8-trade: 13:30 thi 20:30 sudhi dar kalake {'SELL' if d == -1 else 'BUY'} ({CFG['d8_lot']} lot)")
+
+
 def session_plan(name, Ds, state, t_now):
     so = sess_open(name, t_now)
     parts = [f"🕐 {name} session {ist(so, '%H:%M')} IST e khulshe - PLAN",
@@ -791,6 +810,9 @@ def session_plan(name, Ds, state, t_now):
                              f"{rg[0]:.2f} upar jaay to SELL nahi, rah juo.")
             else:
                 lines.append("👀 Trend mixed: bey baju jokham. Range tute pachhi pan saavdhan, trade na levo saru.")
+        pv = d1_preview(m, D, t_now)
+        if pv:
+            lines.append(pv)
         lines.append(f"ORB: {ist(so, '%H:%M')}-{ist(so + CFG['orb_min'] * 60, '%H:%M')} ni range nodhjo, "
                      f"pehli 15-30 min ni jhatpat chaal ghani vaar khoti hoy chhe.")
         parts += lines
@@ -836,7 +858,7 @@ def journal_text(state, t_now):
         lines.append("\n🧠 Chhella 30 divas na loss nu karan:")
         for k2, v in sorted(cnt.items(), key=lambda z: -z[1]):
             lines.append(f"  {WHY.get(k2, 'Javab nathi aapyo')}: {v}")
-    for key, title in (("dhist", "📅 ROJ 1 TRADE"), ("thist", "🧪 TEST"), ("ohist", "🕐 ORB")):
+    for key, title in (("dhist", "📅 ROJ 1 TRADE"), ("d8hist", "⚡ 8-TRADE"), ("thist", "🧪 TEST"), ("ohist", "🕐 ORB")):
         xs = [x for x in state.get(key, []) if x["end"] >= t_now - 7 * 86400]
         if xs:
             ss = stats(xs)
@@ -854,7 +876,7 @@ def week_chart(state):
         fig.patch.set_facecolor("#131722")
         ax.set_facecolor("#131722")
         drawn = False
-        for key, col, lab in (("hist", "#26a69a", "Saacha signal"), ("dhist", "#e91e63", "Roj 1 trade"), ("thist", "#ff9800", "TEST"), ("ohist", "#2962ff", "ORB")):
+        for key, col, lab in (("hist", "#26a69a", "Saacha signal"), ("dhist", "#e91e63", "Roj 1 trade"), ("d8hist", "#9c27b0", "8-trade"), ("thist", "#ff9800", "TEST"), ("ohist", "#2962ff", "ORB")):
             xs = sorted(state.get(key, []), key=lambda x: x["end"])
             if not xs:
                 continue
@@ -1000,8 +1022,8 @@ def run_live():
             state = json.load(f)
     except Exception:
         state = {}
-    first = state.get("ver") != "v4.2"
-    state["ver"] = "v4.2"
+    first = state.get("ver") != "v4.3"
+    state["ver"] = "v4.3"
     t_now = now_ts()
     refresh_news(state)
     flags = state.setdefault("flags", dict(CFG["flags"]))
@@ -1023,7 +1045,7 @@ def run_live():
             act, _, tid = cmd.partition(":")
             took = act == "take"
             state.setdefault("taken", {})[tid] = took
-            for x in state.get("hist", []) + state.get("thist", []) + state.get("ohist", []) + state.get("dhist", []):
+            for x in state.get("hist", []) + state.get("thist", []) + state.get("ohist", []) + state.get("dhist", []) + state.get("d8hist", []):
                 if x.get("id") == tid:
                     x["taken"] = took
             send("✅ Nodhi lidhu: tame aa trade " + ("LIDHO." if took else "NA lidho."))
@@ -1035,12 +1057,14 @@ def run_live():
             send(full_report(state.get("hist", []), "📊 Puro hisaab (saacha signal)"))
             if state.get("dhist"):
                 send(full_report(state["dhist"], "📅 ROJ 1 TRADE hisaab"))
+            if state.get("d8hist"):
+                send(full_report(state["d8hist"], "⚡ 8-TRADE hisaab"))
             if state.get("thist"):
                 send(full_report(state["thist"], "🧪 TEST hisaab (5m + Grade C)"))
         elif cmd.startswith("/set"):
             p = cmd.split()
             names = {"orb": "ORB (session breakout)", "partial": "Ardho nafo + trailing SL",
-                     "dxy": "DXY filter (Gold)", "vol": "Volatility filter", "d1": "📅 Roj trade (London + NY open)", "limits": "🛑 Loss/divas ni maryada (3 loss, -$100)"}
+                     "dxy": "DXY filter (Gold)", "vol": "Volatility filter", "d1": "📅 Roj trade (London + NY open)", "limits": "🛑 Loss/divas ni maryada (3 loss, -$100)", "d8": "⚡ 8-trade (dar kalake 1)"}
             if len(p) == 3 and p[1] in names and p[2] in ("on", "off"):
                 flags[p[1]] = p[2] == "on"
                 send(f"⚙️ {names[p[1]]}: {'CHALU ✅' if flags[p[1]] else 'BANDH ⛔'}")
@@ -1270,6 +1294,75 @@ def run_live():
                                  [{"text": "✅ Me trade lidho", "callback_data": "take:" + dd["id"]},
                                   {"text": "❌ Na lidho", "callback_data": "skip:" + dd["id"]}])
 
+        # ---- ⚡ 8 TRADE: Daily trend ni disha ma dar kalake 1 entry (13:30 ... 20:30 IST) ----
+        opens = st.setdefault("d8", [])
+        L = D["15m"]
+        still = []
+        for tr8 in opens:
+            closed = False
+            for k, c in enumerate(L["cs"]):
+                if L["ct"][k] <= tr8["last_ct"]:
+                    continue
+                tr8["last_ct"] = L["ct"][k]
+                ev = step(tr8, c, None)
+                if ev and ev[0] == "exit":
+                    p = pnl_of(tr8, ev[1])
+                    rm = p / tr8["risk_usd"] if tr8["risk_usd"] else 0
+                    res = result_of(rm)
+                    h8 = state.setdefault("d8hist", [])
+                    h8.append({"id": tr8["id"], "mkt": m, "tf": "1h", "dir": tr8["dir"], "res": res, "pnl": round(p, 2),
+                               "R": round(rm, 2), "t": tr8["t"], "end": L["ct"][k], "grade": "D8",
+                               "taken": state.get("taken", {}).get(tr8["id"])})
+                    del h8[:-800]
+                    s8 = stats(h8)
+                    send(f"⚡ {tr8.get('slot', '')} {'✅ WIN' if res == 'WIN' else '❌ LOSS' if res == 'LOSS' else '➖ 0'}  {m} "
+                         f"{'BUY' if tr8['dir'] == 1 else 'SELL'} | {'Divas puro' if 'Samay' in ev[2] else ev[2]}\n"
+                         f"{tr8['entry']:.2f} → {ev[1]:.2f} | {money(p)} ({rm:+.2f}R)\n"
+                         f"⚡ 8-trade hisaab: {s8['n']} | ✓{s8['w']} ✗{s8['l']} | PF {s8['pf']:.2f} | {money(s8['net'])}")
+                    closed = True
+                    break
+            if not closed:
+                still.append(tr8)
+        st["d8"] = still
+        if OPT.get("d8") and m in CFG["d1_mkts"] and L["cs"] and t_now - L["ct"][-1] < 3 * 3600:
+            base = day_open("London", t_now)
+            done8 = st.setdefault("d8_done", [])
+            d = _dir(D["1d"], idx_at(D["1d"], base))
+            H = D["1h"]
+            for j in range(CFG["d8_slots"]):
+                so8 = base + j * 3600
+                key = f"{m}{so8}"
+                if key in done8 or not (so8 + 10 * 60 <= t_now <= so8 + 75 * 60):
+                    continue
+                done8.append(key)
+                if d == 0 or news_block(state, so8):
+                    continue
+                ks = [k for k, c in enumerate(L["cs"]) if c["t"] == so8]
+                kh = idx_at(H, so8)
+                a = H["atr"][kh] if kh >= 0 else None
+                if not ks or not a:
+                    continue
+                entry = L["cs"][ks[0]]["o"]
+                sl = entry - d * CFG["d1_sl_atr"] * a
+                r = abs(entry - sl)
+                q = CFG["d8_lot"] * (100 if m == "GOLD" else 1)
+                sig = {"mkt": m, "tf": "1h", "dir": d, "entry": entry, "sl": sl, "tp": entry + d * 1e9 * r, "r": r,
+                       "grade": "D8", "t": so8, "ct": so8, "q": q, "orb": True}
+                tr8 = new_trade(sig)
+                slot = f"#{j + 1}/8 {ist(so8, '%H:%M')}"
+                tr8.update({"id": f"E{m}{so8}", "tstop": day_close_ts(base), "tf_sec": 900, "partial": False,
+                            "nobe": True, "last_ct": so8, "slot": slot})
+                st["d8"].append(tr8)
+                px = L["cs"][-1]["c"]
+                late = (px - entry) * d / r
+                send_buttons(f"⚡ 8-TRADE {slot} IST  {'🟢 BUY' if d == 1 else '🔴 SELL'}  {m}\n"
+                             f"Entry ~ {entry:.2f} | SL {sl:.2f} (-${r * q:.2f}) | exit divas na ante\n"
+                             f"Atyare {px:.2f} ({late:+.1f}R)" + (" ⚠️ door nikli gayo" if abs(late) > 0.4 else "")
+                             + f"\n({len(st['d8'])} chalu) | ⚠️ TEST - backtest baki, fakt Demo",
+                             [{"text": "✅ Lidho", "callback_data": "take:" + tr8["id"]},
+                              {"text": "❌ Na lidho", "callback_data": "skip:" + tr8["id"]}])
+            del done8[:-40]
+
         # ---- 🕐 ORB lane ----
         oo = st.get("o_open")
         if oo:
@@ -1457,7 +1550,7 @@ def run_live():
     day = now_i.strftime("%Y-%m-%d")
     hist = state.get("hist", [])
     if first:
-        send("✅ Kentlin Trade Alerts v4.2 chalu thayo!\n📅 Roj trade - GOLD, London 13:30 + NY 18:30 IST (Daily trend)\n📣 Trade chalu hoy to pan nava signal aavshe (limit nathi)\nBTC 1H+15m | GOLD 15m | Grade A/B\n🧪 TEST: 5m + Grade C\n☀️ 9 vage Market Plan | 🕐 Session plan | 📈 Asia alert\n📍 Entry check | 🔔 /alert | 🧠 loss karan | 📓 Ravivar journal\n⚙️ /set - badhi settings jova\n"
+        send("✅ Kentlin Trade Alerts v4.3 chalu thayo!\n📅 Roj trade - GOLD, London 13:30 + NY 18:30 IST (Daily trend)\n⚡ 8-trade: 13:30-20:30 dar kalake 1 (0.01 lot, TEST)\n☀️ Savare j kahe: aaje BUY ke SELL\n📣 Trade chalu hoy to pan nava signal aavshe (limit nathi)\nBTC 1H+15m | GOLD 15m | Grade A/B\n🧪 TEST: 5m + Grade C\n☀️ 9 vage Market Plan | 🕐 Session plan | 📈 Asia alert\n📍 Entry check | 🔔 /alert | 🧠 loss karan | 📓 Ravivar journal\n⚙️ /set - badhi settings jova\n"
              "Chart photo + 'Me trade lidho' button + news chetavani\nCommands: /stats  /status  /enable")
     else:
         if state.get("ping") != day and now_i.hour >= 9:
@@ -1466,7 +1559,8 @@ def run_live():
                       if ist(t, "%Y-%m-%d") == day]
             news_txt = ("📰 Aaj na US news (aagal-pachhal 30 min trade nahi):\n" + "\n".join(todays)) if todays else "📰 Aaje koi moTa US news nathi."
             plan = "\n\n".join(v[0] for v in views.values())
-            send("☀️ Good morning - aaj no Market Plan\n(apda niyamo pramane, salah nahi)\n\n" + plan + "\n\n"
+            pvs = "\n".join(p for p in (d1_preview(mm, DD, t_now) for mm, DD in Ds.items()) if p)
+            send("☀️ Good morning - aaj no Market Plan\n(apda niyamo pramane, salah nahi)\n\n" + (pvs + "\n\n" if pvs else "") + plan + "\n\n"
                  + news_txt + "\n\n" + stats_block(hist))
         if state.get("night") != day and (now_i.hour, now_i.minute) >= (22, 30):
             state["night"] = day
@@ -1688,6 +1782,45 @@ def simulate_donchian(mkt, D, n_in=20, n_out=10):
     return hist
 
 
+def simulate_day8(mkt, D, slots=8, lot=0.01):
+    H = D["1h"]
+    if len(H["cs"]) < 100:
+        return []
+    hist = []
+    starts = {}
+    for k, c in enumerate(H["cs"]):
+        so = day_open("London", c["t"])
+        if c["t"] == so and k > 20:
+            starts[so] = k
+    for so, k0 in sorted(starts.items()):
+        d = _dir(D["1d"], idx_at(D["1d"], so))
+        if d == 0:
+            continue
+        for j in range(slots):
+            k = k0 + j
+            if k >= len(H["cs"]) or H["cs"][k]["t"] != so + j * 3600:
+                continue
+            a = H["atr"][k - 1]
+            if not a:
+                continue
+            entry = H["cs"][k]["o"]
+            sl = entry - d * CFG["d1_sl_atr"] * a
+            r = abs(entry - sl)
+            q = lot * (100 if mkt == "GOLD" else 1)
+            sig = {"mkt": mkt, "tf": "1h", "dir": d, "entry": entry, "sl": sl, "tp": entry + d * 1e9 * r, "r": r,
+                   "grade": "D8", "t": so, "ct": so, "q": q, "orb": True}
+            tr = new_trade(sig)
+            tr.update({"tstop": day_close_ts(so), "tf_sec": 3600, "partial": False, "nobe": True})
+            for jj in range(k, len(H["cs"])):
+                ev = step(tr, H["cs"][jj], None)
+                if ev and ev[0] == "exit":
+                    p = pnl_of(tr, ev[1])
+                    hist.append({"mkt": mkt, "tf": "1h", "res": result_of(p / tr["risk_usd"]), "pnl": p,
+                                 "R": p / tr["risk_usd"], "end": H["ct"][jj]})
+                    break
+    return hist
+
+
 def run_trend_research(data):
     OPT.clear()
     OPT.update({k: False for k in CFG["flags"]})
@@ -1722,6 +1855,10 @@ def run_trend_research(data):
     lines.append("   (market pramane, London 2R:)")
     for m in data:
         lines.append("   " + row(f"{m}", allA.get("London 2R", {}).get(m, [])))
+    lines.append("")
+    lines.append("A2) ⚡ 8-trade (dar kalake 1, 13:30-20:30 IST, 0.01 lot):")
+    for m, D in data.items():
+        lines.append(row(f"{m} 8-trade", simulate_day8(m, D)))
     lines.append("")
     lines.append("B) Shuddh Daily Trend Following (20 divas breakout):")
     CFG["be_at_r"] = 99.0
